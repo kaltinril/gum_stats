@@ -1,10 +1,11 @@
 """
-star_chart.py - draws Gum's all-time star history as static SVG images.
+star_chart.py - draws Gum's star history as static SVG images.
 
 The interactive page needs JavaScript, which a GitHub README can't run, so the
 README embeds these plain images instead and links to the page:
 
-    stars-light.svg / stars-dark.svg
+    stars-light.svg / stars-dark.svg             every star since 2015
+    stars-year-light.svg / stars-year-dark.svg   stars gained in the past year
 
 The line is star_history_gum.csv (every star since 2015, see
 backfill_star_history.py) continued by the daily STARS_gum values in data.csv
@@ -58,6 +59,14 @@ def load_series():
     return points
 
 
+def past_year(points):
+    """[(date, stars gained since the first date)] for the 365 days up to the last point."""
+    end = points[-1][0]
+    start = end - datetime.timedelta(days=365)
+    base = [value for day, value in points if day <= start][-1]
+    return [(start, 0)] + [(day, value - base) for day, value in points if day > start]
+
+
 def nice_step(max_value, target_ticks=5):
     raw = max_value / target_ticks
     magnitude = 10 ** math.floor(math.log10(raw))
@@ -67,7 +76,7 @@ def nice_step(max_value, target_ticks=5):
     return 10 * magnitude
 
 
-def render(points, theme):
+def render(points, theme, title, subtitle, description, months=False):
     c = THEMES[theme]
     start, end = points[0][0], points[-1][0]
     total = points[-1][1]
@@ -87,14 +96,12 @@ def render(points, theme):
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" '
         f'viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-labelledby="t d" font-family=\'{FONT}\'>',
-        f'<title id="t">Gum GitHub stars</title>',
-        f'<desc id="d">Gum had {total} GitHub stars on {end.isoformat()}, '
-        f'up from its first star on {start.isoformat()}.</desc>',
+        f'<title id="t">{title}</title>',
+        f'<desc id="d">{description}</desc>',
         f'<rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{HEIGHT - 1}" rx="8" '
         f'fill="{c["surface"]}" stroke="{c["border"]}"/>',
-        f'<text x="{LEFT}" y="30" font-size="16" font-weight="600" fill="{c["ink"]}">Gum GitHub stars</text>',
-        f'<text x="{LEFT}" y="49" font-size="12" fill="{c["ink2"]}">'
-        f'Every star since {start.year}, updated daily. Last updated {end.isoformat()}</text>',
+        f'<text x="{LEFT}" y="30" font-size="16" font-weight="600" fill="{c["ink"]}">{title}</text>',
+        f'<text x="{LEFT}" y="49" font-size="12" fill="{c["ink2"]}">{subtitle}</text>',
         f'<text x="{WIDTH - 16}" y="30" font-size="11" fill="{c["muted"]}" text-anchor="end">{SITE_URL}</text>',
     ]
 
@@ -108,17 +115,21 @@ def render(points, theme):
             f'text-anchor="end" font-variant-numeric="tabular-nums">{value}</text>'
         )
 
-    # Year ticks on January 1st; thin them out if the years get crowded.
-    years = range(start.year + 1, end.year + 1)
-    every = 1 if plot_w / max(len(years), 1) >= 56 else 2
+    # Ticks on the first of every other month, or on January 1st of each year,
+    # thinned out if the years get crowded.
+    if months:
+        firsts = [datetime.date(year, month, 1) for year in range(start.year, end.year + 1) for month in range(1, 13)]
+        ticks = [(day, day.strftime("%b %Y" if day.month == 1 else "%b")) for day in firsts if start < day <= end][::2]
+    else:
+        years = range(start.year + 1, end.year + 1)
+        every = 1 if plot_w / max(len(years), 1) >= 56 else 2
+        ticks = [(datetime.date(year, 1, 1), str(year)) for year in years if (year - start.year) % every == 0]
     base_y = TOP + plot_h
-    for year in years:
-        if (year - start.year) % every:
-            continue
-        tx = round(x(datetime.date(year, 1, 1))) + 0.5
+    for day, label in ticks:
+        tx = round(x(day)) + 0.5
         out.append(f'<line x1="{tx}" x2="{tx}" y1="{base_y}" y2="{base_y + 4}" stroke="{c["axis"]}"/>')
         out.append(
-            f'<text x="{tx}" y="{base_y + 18}" font-size="11" fill="{c["muted"]}" text-anchor="middle">{year}</text>'
+            f'<text x="{tx}" y="{base_y + 18}" font-size="11" fill="{c["muted"]}" text-anchor="middle">{label}</text>'
         )
 
     line = " ".join(f"{x(d):.1f},{y(v):.1f}" for d, v in points)
@@ -144,12 +155,26 @@ def render(points, theme):
 
 def write_star_charts(out_dir):
     points = load_series()
+    start, end, total = points[0][0], points[-1][0], points[-1][1]
+    year = past_year(points)
+    gained = year[-1][1]
     for theme in THEMES:
         with open(os.path.join(out_dir, f"stars-{theme}.svg"), "w", encoding="utf-8") as f:
-            f.write(render(points, theme))
+            f.write(render(
+                points, theme, "Gum GitHub stars",
+                f"Every star since {start.year}, updated daily. Last updated {end.isoformat()}",
+                f"Gum had {total} GitHub stars on {end.isoformat()}, up from its first star on {start.isoformat()}.",
+            ))
+        with open(os.path.join(out_dir, f"stars-year-{theme}.svg"), "w", encoding="utf-8") as f:
+            f.write(render(
+                year, theme, "GitHub stars gained in the past year",
+                f"{total:,} in total, updated daily. Last updated {end.isoformat()}",
+                f"Gum gained {gained} GitHub stars in the year to {end.isoformat()}, for {total} in total.",
+                months=True,
+            ))
     return points
 
 
 if __name__ == "__main__":
     pts = write_star_charts(HERE)
-    print(f"Wrote stars-light.svg and stars-dark.svg: {len(pts)} points, {pts[-1][1]} stars")
+    print(f"Wrote the all-time and past-year star charts: {len(pts)} points, {pts[-1][1]} stars")
