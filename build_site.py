@@ -7,8 +7,8 @@ Output:
   _site/data.csv     the raw collected data, unchanged
   _site/data.json    the same data as JSON, one object per date
   _site/repos.json   tracked repos from repos_config.py (names, links, chart flags)
-  _site/stars-light.svg, _site/stars-dark.svg
-                     Gum's all-time star history as plain images, for READMEs (star_chart.py)
+  _site/stars-light.svg, _site/stars-dark.svg, _site/stars-year-light.svg, _site/stars-year-dark.svg
+                     Gum's all-time and past-year star history as plain images, for READMEs (star_chart.py)
 
 Standard library only, so the workflow doesn't need pandas/matplotlib to deploy.
 
